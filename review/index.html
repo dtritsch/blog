@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Edit Review Viewer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#fbf9f5; --fg:#222; --muted:#6b665e; --bar:#f1ede5; --line:#d9d3c7;
+  --accent:#8a4b2a; --mark:#fff0a6; --del:#b3261e; --note:#e8f0ff;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#1b1a18; --fg:#e8e4dc; --muted:#a39d91; --bar:#262420; --line:#3a372f;
+    --accent:#e0a074; --mark:#5c4f12; --del:#ff8a80; --note:#1f2c44;
+  }
+}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:Georgia,"Times New Roman",serif;line-height:1.7}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bar);z-index:10}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bar);border-bottom:1px solid var(--line);
+  padding:10px 14px;font-family:-apple-system,system-ui,"Segoe UI",sans-serif;font-size:15px}
+.toggles{display:flex;flex-wrap:wrap;gap:8px}
+.toggles button,.row button,.file{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--fg);
+  border-radius:999px;padding:8px 14px;cursor:pointer;min-height:40px}
+.toggles button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+.file input{display:none}
+.hint{color:var(--muted);font-size:13px}
+main{max-width:42rem;margin:0 auto;padding:20px 18px 60px;font-size:19px}
+main p{margin:0 0 1.1em}
+main h1,main h2,main h3{line-height:1.25}
+/* markup toggles */
+mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
+del,s{color:var(--del);text-decoration:line-through}
+.hide-del del,.hide-del s{display:none}
+.no-mark mark{background:none;padding:0}
+.no-em em{font-style:normal}
+.no-mark .note{background:none}
+.hide-notes .note{display:none}
+details.paste{margin:12px 0 0}
+details.paste summary{cursor:pointer;color:var(--muted);font-size:13px}
+textarea{width:100%;box-sizing:border-box;min-height:140px;margin-top:8px;font:14px/1.4 ui-monospace,Menlo,monospace;
+  background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="toggles">
+    <button id="tDel" aria-pressed="true">Deletions</button>
+    <button id="tMark" aria-pressed="true">Highlights</button>
+    <button id="tNote" aria-pressed="true">Notes</button>
+    <button id="tEm" aria-pressed="true">Italics</button>
+  </div>
+  <div class="row">
+    <button id="pClean">Clean view</button>
+    <button id="pMarkup">Full markup</button>
+    <label class="file">Open file<input id="file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"></label>
+  </div>
+  <details class="paste">
+    <summary>Or paste Markdown</summary>
+    <textarea id="src" placeholder="Paste Markdown here"></textarea>
+  </details>
+</div>
+<main id="out" aria-live="polite"></main>
+
+<script>
+var SAMPLE = "The morning was ~~cold and gray~~ <mark>cold and quiet</mark>, and nobody ~~wanted~~ <mark>felt like</mark> talking. *<mark>The kettle</mark> whistled in the empty kitchen.* ~~It was a sound that~~ <mark>The sound</mark> filled the house<del>, again and again</del>. She stood at the window and watched the street come slowly awake.\n\nA light came on across the road. ~~Somewhere a dog barked, and somewhere a door closed.~~ <mark>A door closed, and the day began.</mark>\n\n<mark>[NOTE: This is sample text. Use the Open file button to load your own Markdown file.]</mark>";
+
+var out = document.getElementById('out');
+var src = document.getElementById('src');
+var state = {del:true, mark:true, note:true, em:true};
+var btn = {del:tDel, mark:tMark, note:tNote, em:tEm};
+
+function safeGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function safeSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+
+function render(){
+  var html = marked.parse(src.value, {breaks:false, mangle:false, headerIds:false});
+  out.innerHTML = html;
+  // tag note paragraphs/marks so Notes can be toggled separately
+  out.querySelectorAll('mark').forEach(function(m){
+    if (/^\s*\[NOTE/i.test(m.textContent)) {
+      m.classList.add('note');
+      var p = m.closest('p');
+      if (p && p.textContent.trim() === m.textContent.trim()) p.classList.add('note');
+    }
+  });
+  applyState();
+}
+
+function applyState(){
+  out.classList.toggle('hide-del', !state.del);
+  out.classList.toggle('no-mark', !state.mark);
+  out.classList.toggle('hide-notes', !state.note);
+  out.classList.toggle('no-em', !state.em);
+  Object.keys(btn).forEach(function(k){ btn[k].setAttribute('aria-pressed', state[k]); });
+}
+
+Object.keys(btn).forEach(function(k){
+  btn[k].addEventListener('click', function(){ state[k] = !state[k]; applyState(); });
+});
+pClean.addEventListener('click', function(){ state.del=false; state.mark=false; state.note=false; state.em=true; applyState(); });
+pMarkup.addEventListener('click', function(){ state.del=true; state.mark=true; state.note=true; state.em=true; applyState(); });
+
+document.getElementById('file').addEventListener('change', function(e){
+  var f = e.target.files[0]; if(!f) return;
+  var r = new FileReader();
+  r.onload = function(){ src.value = r.result; safeSet('mdv-text', r.result); render(); window.scrollTo(0,0); };
+  r.readAsText(f);
+});
+src.addEventListener('input', function(){ safeSet('mdv-text', src.value); render(); });
+
+src.value = safeGet('mdv-text') || SAMPLE;
+render();
+</script>
+</body>
+</html>
